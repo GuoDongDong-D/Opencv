@@ -847,7 +847,7 @@ class ObjectiveCWrapperGenerator(object):
             objc_type = enumType.rsplit(".", 1)[-1]
             if objc_type in enum_ignore_list:
                 return
-            if not constinfo.classname:
+            if not constinfo.classname or constinfo.classname == objc_type:
                 module_fix = enum_fix.get(self.Module, {})
                 objc_type = module_fix.get(objc_type, objc_type)
                 objc_type = enum_fix.get(objc_type, objc_type)
