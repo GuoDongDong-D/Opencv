@@ -189,7 +189,10 @@ enum PredefinedDictionaryType {
     DICT_APRILTAG_36h10,    ///< 6x6 bits, minimum hamming distance between any two codes = 10, 2320 codes
     DICT_APRILTAG_36h11,    ///< 6x6 bits, minimum hamming distance between any two codes = 11, 587 codes
     DICT_ARUCO_MIP_36h12,   ///< 6x6 bits, minimum hamming distance between any two codes = 12, 250 codes
-    DICT_4X4_50_RATIO       ///< same markers as DICT_4X4_50, stored with DICT_ENCODING_CELL_RATIO encoding, 50 codes
+    DICT_4X4_50_RATIO,      ///< same markers as DICT_4X4_50, stored with DICT_ENCODING_CELL_RATIO encoding, 50 codes
+    DICT_5X5_50_RATIO,      ///< same markers as DICT_5X5_50, stored with DICT_ENCODING_CELL_RATIO encoding, 50 codes
+    DICT_6X6_50_RATIO,      ///< same markers as DICT_6X6_50, stored with DICT_ENCODING_CELL_RATIO encoding, 50 codes
+    DICT_7X7_50_RATIO       ///< same markers as DICT_7X7_50, stored with DICT_ENCODING_CELL_RATIO encoding, 50 codes
 };
 
 

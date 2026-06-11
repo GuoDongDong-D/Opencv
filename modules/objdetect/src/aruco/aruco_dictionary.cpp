@@ -536,6 +536,9 @@ Dictionary getPredefinedDictionary(PredefinedDictionaryType name) {
     static const Dictionary DICT_ARUCO_MIP_36h12_DATA = Dictionary(Mat(250, (6 * 6 + 7) / 8, CV_8UC4, (uchar*)DICT_ARUCO_MIP_36h12_BYTES), 6, (12-1)/2);
 
     static const Dictionary DICT_4X4_50_RATIO_DATA = Dictionary(Mat(50, 4 * 4, CV_8UC4, (uchar*)DICT_4X4_50_RATIO_CELLS), 4, (4-1)/2, DICT_ENCODING_CELL_RATIO);
+    static const Dictionary DICT_5X5_50_RATIO_DATA = Dictionary(Mat(50, 5 * 5, CV_8UC4, (uchar*)DICT_5X5_50_RATIO_CELLS), 5, (8-1)/2, DICT_ENCODING_CELL_RATIO);
+    static const Dictionary DICT_6X6_50_RATIO_DATA = Dictionary(Mat(50, 6 * 6, CV_8UC4, (uchar*)DICT_6X6_50_RATIO_CELLS), 6, (13-1)/2, DICT_ENCODING_CELL_RATIO);
+    static const Dictionary DICT_7X7_50_RATIO_DATA = Dictionary(Mat(50, 7 * 7, CV_8UC4, (uchar*)DICT_7X7_50_RATIO_CELLS), 7, (19-1)/2, DICT_ENCODING_CELL_RATIO);
 
     switch(name) {
 
@@ -592,6 +595,12 @@ Dictionary getPredefinedDictionary(PredefinedDictionaryType name) {
 
     case DICT_4X4_50_RATIO:
         return Dictionary(DICT_4X4_50_RATIO_DATA);
+    case DICT_5X5_50_RATIO:
+        return Dictionary(DICT_5X5_50_RATIO_DATA);
+    case DICT_6X6_50_RATIO:
+        return Dictionary(DICT_6X6_50_RATIO_DATA);
+    case DICT_7X7_50_RATIO:
+        return Dictionary(DICT_7X7_50_RATIO_DATA);
     }
     return Dictionary(DICT_4X4_50_DATA);
 }

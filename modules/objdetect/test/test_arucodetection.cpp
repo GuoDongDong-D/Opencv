@@ -813,17 +813,21 @@ static void runArucoDetectionThreshold(ArucoAlgParams arucoAlgParam) {
 }
 
 /**
- * @brief Check that the cell ratio encoded dictionary DICT_4X4_50_RATIO is equivalent to DICT_4X4_50
+ * @brief Check that a cell ratio encoded dictionary is equivalent to its binary dict
+ * (e.g. DICT_4X4_50_RATIO and DICT_4X4_50)
  *
  * - the expected marker cells must match for every marker and rotation
  * - the dictionary must survive a serialization round trip
- * - markers rendered with DICT_4X4_50 must be detected with DICT_4X4_50_RATIO
+ * - markers rendered with the binary dictionary must be detected with the cell ratio one
  */
-static void runArucoDetectionCellRatioDict(ArucoAlgParams arucoAlgParam) {
+static void runArucoDetectionCellRatioDict(ArucoAlgParams arucoAlgParam,
+                                           aruco::PredefinedDictionaryType binaryDictType,
+                                           aruco::PredefinedDictionaryType ratioDictType) {
+    SCOPED_TRACE(cv::format("binary dict: %d ratio dict: %d", (int)binaryDictType, (int)ratioDictType));
     const bool detectInvertedMarker = (arucoAlgParam == ArucoAlgParams::DETECT_INVERTED_MARKER);
 
-    aruco::Dictionary binaryDict = aruco::getPredefinedDictionary(aruco::DICT_4X4_50);
-    aruco::Dictionary ratioDict = aruco::getPredefinedDictionary(aruco::DICT_4X4_50_RATIO);
+    aruco::Dictionary binaryDict = aruco::getPredefinedDictionary(binaryDictType);
+    aruco::Dictionary ratioDict = aruco::getPredefinedDictionary(ratioDictType);
 
     ASSERT_EQ(binaryDict.dictEncoding, (int)aruco::DICT_ENCODING_BINARY);
     ASSERT_EQ(ratioDict.dictEncoding, (int)aruco::DICT_ENCODING_CELL_RATIO);
@@ -864,7 +868,8 @@ static void runArucoDetectionCellRatioDict(ArucoAlgParams arucoAlgParam) {
     params.detectInvertedMarker = detectInvertedMarker;
     aruco::ArucoDetector detector(ratioDict, params);
 
-    const int markerSidePixels = 100;
+    // multiple of the number of cells per side so that cells stay pixel aligned for every dict size
+    const int markerSidePixels = 20 * (binaryDict.markerSize + 2 * params.markerBorderBits);
     const vector<markerRot> rotations = {markerRot::ROT_90, markerRot::ROT_270, markerRot::NONE, markerRot::ROT_180};
 
     // loop over images containing 4 markers arranged in a 2x2 grid
@@ -908,12 +913,22 @@ static void runArucoDetectionCellRatioDict(ArucoAlgParams arucoAlgParam) {
     }
 }
 
+// binary dictionaries and their cell ratio equivalent
+static const std::pair<aruco::PredefinedDictionaryType, aruco::PredefinedDictionaryType> cellRatioDictPairs[] = {
+    {aruco::DICT_4X4_50, aruco::DICT_4X4_50_RATIO},
+    {aruco::DICT_5X5_50, aruco::DICT_5X5_50_RATIO},
+    {aruco::DICT_6X6_50, aruco::DICT_6X6_50_RATIO},
+    {aruco::DICT_7X7_50, aruco::DICT_7X7_50_RATIO},
+};
+
 TEST(CV_ArucoDetectionCellRatioDict, algorithmic) {
-    runArucoDetectionCellRatioDict(ArucoAlgParams::USE_DEFAULT);
+    for (const auto& dictPair : cellRatioDictPairs)
+        runArucoDetectionCellRatioDict(ArucoAlgParams::USE_DEFAULT, dictPair.first, dictPair.second);
 }
 
 TEST(CV_InvertedArucoDetectionCellRatioDict, algorithmic) {
-    runArucoDetectionCellRatioDict(ArucoAlgParams::DETECT_INVERTED_MARKER);
+    for (const auto& dictPair : cellRatioDictPairs)
+        runArucoDetectionCellRatioDict(ArucoAlgParams::DETECT_INVERTED_MARKER, dictPair.first, dictPair.second);
 }
 
 /**
