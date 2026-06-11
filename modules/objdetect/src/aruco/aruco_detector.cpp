@@ -383,31 +383,38 @@ static Mat _extractCellPixelRatio(InputArray _image, const vector<Point2f>& corn
 
 
 /**
-  * @brief Return number of erroneous bits in border, i.e. bits for which pixel ratio > validBitIdThreshold.
+  * @brief Return number of erroneous bits in border.
+  * A border cell is erroneous when:
+  *     (cellPixelRatio > validBitIdThreshold -> borderErrors) for black borders
+  *     (1 - cellPixelRatio > validBitIdThreshold -> invBorderErrors) for white borders (inverted markers)
   */
- static int _getBorderErrors(const Mat &cellPixelRatio, int markerSize, int borderSize, float validBitIdThreshold) {
+ static void _getBorderErrors(const Mat &cellPixelRatio, int markerSize, int borderSize, float validBitIdThreshold,
+                              int &borderErrors, int &invBorderErrors) {
 
     int sizeWithBorders = markerSize + 2 * borderSize;
 
     CV_Assert(markerSize > 0 && cellPixelRatio.cols == sizeWithBorders && cellPixelRatio.rows == sizeWithBorders);
 
     // Get border error. cellPixelRatio has the opposite color as the borders.
-    int totalErrors = 0;
+    borderErrors = invBorderErrors = 0;
+    const auto countCell = [&](float ratio) {
+        if(ratio > validBitIdThreshold) borderErrors++;
+        if(1.f - ratio > validBitIdThreshold) invBorderErrors++;
+    };
     for(int y = 0; y < sizeWithBorders; y++) {
         for(int k = 0; k < borderSize; k++) {
             // Left and right vertical sides
-            if(cellPixelRatio.ptr<float>(y)[k] > validBitIdThreshold)  totalErrors++;
-            if(cellPixelRatio.ptr<float>(y)[sizeWithBorders - 1 - k] > validBitIdThreshold) totalErrors++;
+            countCell(cellPixelRatio.ptr<float>(y)[k]);
+            countCell(cellPixelRatio.ptr<float>(y)[sizeWithBorders - 1 - k]);
         }
     }
     for(int x = borderSize; x < sizeWithBorders - borderSize; x++) {
         for(int k = 0; k < borderSize; k++) {
             // Top and bottom horizontal sides
-            if(cellPixelRatio.ptr<float>(k)[x] > validBitIdThreshold) totalErrors++;
-            if(cellPixelRatio.ptr<float>(sizeWithBorders - 1 - k)[x] > validBitIdThreshold) totalErrors++;
+            countCell(cellPixelRatio.ptr<float>(k)[x]);
+            countCell(cellPixelRatio.ptr<float>(sizeWithBorders - 1 - k)[x]);
         }
     }
-    return totalErrors;
 }
 
 
@@ -415,7 +422,6 @@ static Mat _extractCellPixelRatio(InputArray _image, const vector<Point2f>& corn
  * The confidence is defined as 1 - normalized uncertainty, where 1 describes a pixel perfect detection.
  * The rotation is set to 0,1,2,3 for [0, 90, 180, 270] deg CCW rotations.
  */
-
 static float _getMarkerConfidence(const Mat& groundTruthbits, const Mat &cellPixelRatio, const int markerSize, const int borderSize) {
 
     CV_Assert(markerSize == groundTruthbits.cols && markerSize == groundTruthbits.rows);
@@ -456,7 +462,6 @@ static float _getMarkerConfidence(const Mat& groundTruthbits, const Mat &cellPix
     return std::max(0.f, std::min(1.f, normalizedMarkerConfidence));
 }
 
-
 /**
  * @brief Tries to identify one candidate given the dictionary
  * @return candidate typ. zero if the candidate is not valid,
@@ -486,19 +491,16 @@ static uint8_t _identifyOneCandidate(const Dictionary& dictionary, const Mat& _i
     // analyze border bits
     int maximumErrorsInBorder =
     int(dictionary.markerSize * dictionary.markerSize * params.maxErroneousBitsInBorderRate);
-    int borderErrors =
-        _getBorderErrors(cellPixelRatio, dictionary.markerSize, params.markerBorderBits, params.validBitIdThreshold);
+    int borderErrors = 0, invBorderErrors = 0;
+    _getBorderErrors(cellPixelRatio, dictionary.markerSize, params.markerBorderBits, params.validBitIdThreshold,
+                     borderErrors, invBorderErrors);
 
     // check if it is a white marker
-    if(params.detectInvertedMarker){
-        Mat invCellPixelRatio = 1.f - cellPixelRatio;
-        int invBError = _getBorderErrors(invCellPixelRatio, dictionary.markerSize, params.markerBorderBits, params.validBitIdThreshold);
-        // white marker
-        if(invBError<borderErrors){
-            borderErrors = invBError;
-            invCellPixelRatio.copyTo(cellPixelRatio);
-            typ=2;
-        }
+    if(params.detectInvertedMarker && invBorderErrors < borderErrors) {
+        // white marker: invert the observed ratios in place and continue as a normal marker
+        borderErrors = invBorderErrors;
+        subtract(Scalar::all(1), cellPixelRatio, cellPixelRatio);
+        typ=2;
     }
     if(borderErrors > maximumErrorsInBorder) return 0; // border is wrong
 
@@ -987,11 +989,13 @@ struct ArucoDetector::ArucoDetectorImpl {
         }
 
         for (vector<size_t>& grouped : groupedCandidates) {
-            if (detectorParams.detectInvertedMarker) // if detectInvertedMarker choose smallest contours
+            // with detectNestedMarkers, smaller (e.g. inverted) markers nested in larger markers are
+            // kept as their own candidates, prefer the largest contour (correct for the host markers)
+            if (detectorParams.detectInvertedMarker && !detectorParams.detectNestedMarkers) // if detectInvertedMarker choose smallest contours
                 std::stable_sort(grouped.begin(), grouped.end(), [](const size_t &a, const size_t &b) {
                     return a > b;
                 });
-            else // if detectInvertedMarker==false choose largest contours
+            else // otherwise choose largest contours
                 std::stable_sort(grouped.begin(), grouped.end());
             size_t currId = grouped[0];
             // check if it is too near to the image border
@@ -1028,13 +1032,17 @@ struct ArucoDetector::ArucoDetectorImpl {
             }
         }
 
-        // find hierarchy in the candidate tree
-        for (int i = (int)selectedCandidates.size()-1; i >= 0; i--) {
-            for (int j = i - 1; j >= 0; j--) {
-                if (checkMarker1InMarker2(selectedCandidates[i].corners, selectedCandidates[j].corners)) {
-                    selectedCandidates[i].parent = j;
-                    selectedCandidates[j].depth = max(selectedCandidates[j].depth, selectedCandidates[i].depth + 1);
-                    break;
+        // find hierarchy in the candidate tree. The hierarchy is used to discard the candidates
+        // surrounding an identified marker, so it must be skipped when nested markers are expected,
+        // otherwise a marker identified inside another marker would suppress the marker containing it.
+        if (!detectorParams.detectNestedMarkers) {
+            for (int i = (int)selectedCandidates.size()-1; i >= 0; i--) {
+                for (int j = i - 1; j >= 0; j--) {
+                    if (checkMarker1InMarker2(selectedCandidates[i].corners, selectedCandidates[j].corners)) {
+                        selectedCandidates[i].parent = j;
+                        selectedCandidates[j].depth = max(selectedCandidates[j].depth, selectedCandidates[i].depth + 1);
+                        break;
+                    }
                 }
             }
         }
@@ -1398,15 +1406,14 @@ void ArucoDetector::refineDetectedMarkers(InputArray _image, const Board& _board
                     detectorParams.perspectiveRemovePixelPerCell,
                     detectorParams.perspectiveRemoveIgnoredMarginPerCell, detectorParams.minOtsuStdDev);
 
-                Mat bits;
-                cellPixelRatio.convertTo(bits, CV_8UC1);
+                Mat onlyCellPixelRatio =
+                    cellPixelRatio.rowRange(detectorParams.markerBorderBits,
+                                            cellPixelRatio.rows - detectorParams.markerBorderBits)
+                        .colRange(detectorParams.markerBorderBits,
+                                  cellPixelRatio.cols - detectorParams.markerBorderBits);
 
-                Mat onlyBits =
-                    bits.rowRange(detectorParams.markerBorderBits, bits.rows - detectorParams.markerBorderBits)
-                        .colRange(detectorParams.markerBorderBits, bits.rows - detectorParams.markerBorderBits);
-
-                codeDistance =
-                    dictionary.getDistanceToId(onlyBits, undetectedMarkersIds[i], false);
+                codeDistance = dictionary.getDistanceToId(onlyCellPixelRatio, undetectedMarkersIds[i],
+                                                          false, detectorParams.validBitIdThreshold);
             }
 
             // if everythin is ok, assign values to current best match
