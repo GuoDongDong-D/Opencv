@@ -568,7 +568,7 @@ void crossCorr( const Mat& img, const Mat& _templ, Mat& corr,
 {
     const double blockScale = 4.5;
     const int minBlockSize = 256;
-    std::vector<uchar> buf;
+    AutoBuffer<uchar> buf(0);
 
     Mat templ = _templ;
     int depth = img.depth(), cn = img.channels();
