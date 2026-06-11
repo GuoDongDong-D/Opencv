@@ -986,7 +986,7 @@ struct ArucoDetector::ArucoDetectorImpl {
 
         for (vector<size_t>& grouped : groupedCandidates) {
             // with detectNestedMarkers, smaller (e.g. inverted) markers nested in larger markers are
-            // kept as their own candidates, so the largest contour is always the right pick
+            // kept as their own candidates, prefer the largest contour (correct for the host markers)
             if (detectorParams.detectInvertedMarker && !detectorParams.detectNestedMarkers) // if detectInvertedMarker choose smallest contours
                 std::stable_sort(grouped.begin(), grouped.end(), [](const size_t &a, const size_t &b) {
                     return a > b;

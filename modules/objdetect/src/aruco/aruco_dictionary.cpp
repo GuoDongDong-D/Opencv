@@ -95,18 +95,28 @@ struct CellBitMasks {
 
 // Equivalent of CellBitMasks for dictionaries with DICT_ENCODING_CELL_RATIO encoding.
 // A cell counts as an error when |observedRatio - expectedRatio| > validBitIdThreshold.
-// The observed ratios are flattened and scaled once per candidate; each rotation is then a
-// branch-free pass over markerSize*markerSize bytes.
+// As the expected ratios are integers in [0,100], the test is precomputed once per candidate as an
+// inclusive [lower, upper] range of valid expected values per cell:
+//   |observed - expected/100| <= threshold  <=>  ceil(100*(observed - threshold)) <= expected &&
+//                                                expected <= floor(100*(observed + threshold))
+// Each rotation is then a branch-free integer pass over markerSize*markerSize bytes.
 struct CellRatioDistance {
     CellRatioDistance(const Mat &onlyCellPixelRatio, int markerSize, float validBitIdThreshold)
         : totalCells(markerSize * markerSize),
-          threshold(100.f * validBitIdThreshold),
-          candidateRatios(totalCells) {
-        float* candidate = candidateRatios.data();
+          bounds(2 * totalCells),
+          lower(bounds.data()), upper(bounds.data() + totalCells) {
+        uint8_t* lowerWritable = bounds.data();
+        uint8_t* upperWritable = lowerWritable + totalCells;
+
+        const float threshold = 100.f * validBitIdThreshold;
+        int cell = 0;
         for(int j = 0; j < markerSize; j++) {
             const float* cellPixelRatioRow = onlyCellPixelRatio.ptr<float>(j);
-            for(int i = 0; i < markerSize; i++)
-                *candidate++ = 100.f * cellPixelRatioRow[i];
+            for(int i = 0; i < markerSize; i++, cell++) {
+                const float observed = 100.f * cellPixelRatioRow[i];
+                lowerWritable[cell] = saturate_cast<uint8_t>(std::ceil(observed - threshold));
+                upperWritable[cell] = saturate_cast<uint8_t>(std::floor(observed + threshold));
+            }
         }
     }
 
@@ -123,7 +133,7 @@ struct CellRatioDistance {
         for(unsigned int r = 0; r < nRotations; r++, expectedRatios += totalCells) {
             int currentDistance = 0;
             for(int i = 0; i < totalCells; i++)
-                currentDistance += std::abs(candidateRatios[i] - (float)expectedRatios[i]) > threshold;
+                currentDistance += (expectedRatios[i] < lower[i]) | (expectedRatios[i] > upper[i]);
 
             if(currentDistance < currentMinDistance) {
                 currentMinDistance = currentDistance;
@@ -137,8 +147,8 @@ struct CellRatioDistance {
     }
 
     const int totalCells;
-    const float threshold;             // validBitIdThreshold scaled to percent
-    AutoBuffer<float> candidateRatios; // observed white pixel ratio of each cell, in percent
+    AutoBuffer<uint8_t> bounds;   // valid [lower | upper] expected ratio of each cell, in percent
+    const uint8_t *lower, *upper;
 };
 
 Dictionary::Dictionary(): markerSize(0), maxCorrectionBits(0), dictEncoding(DICT_ENCODING_BINARY) {}
